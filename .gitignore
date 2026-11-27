@@ -1,0 +1,20 @@
+#Python
+__pycache__/
+
+#Logs
+runs/
+videos/
+wandb/
+
+#Data
+data/dataset_old.py
+
+#Extra Scripts
+models.py 
+test_cpu_parallel_eval.py 
+
+#Notebooks
+*.ipynb
+
+# macOS
+.DS_Store
