@@ -1,7 +1,7 @@
 from data.dataset import prepare_dataset
 from utils import get_state_obs_dim,get_image_obs_dim,get_flattened_env_state_obs,get_concatenated_env_image_obs, ObservationTransformer
 import numpy as np
-from models_old import BCModel
+from models import BCPolicy,FlowMatchingPolicy
 
 import gymnasium as gym
 import mani_skill.envs
@@ -15,13 +15,20 @@ import wandb
 from pathlib import Path
 import os
 
+from typing import Literal
+
 seed = 1
 env_id = "PickCube-v1"
 demo_style = "motionplanning"
 obs_mode = "rgb"
 control_mode = "ee_delta_pos"
 
-training_alg = "vanilla-BC"
+training_alg : Literal["vanilaa-bc","flow-matching"] = "vanilla-bc"
+
+#Flow Matching Params
+chunk_size = 10
+action_horizon = 10
+num_steps = 10
 
 #Training Parameters
 learning_rate = 0.001 #1e-4 #0.001
@@ -138,7 +145,15 @@ if __name__ == "__main__":
 
     action_dim = env.action_space.shape[0] #Syntax might be different for non-continuous control tasks but we're not concerned with that here
     obs_transformer = ObservationTransformer(env, gpu_eval=gpu_eval,batched_eval=batched_eval)
-    policy = BCModel(action_dim,hidden_layer_dim,num_hidden_layers,obs_mode,obs_kwargs).to(device)
+    
+
+    if training_alg=="flow-matching":
+        from deployment_wrappers import FlowMatchingDeploymentWrapper
+        policy = FlowMatchingPolicy(action_dim,hidden_layer_dim,num_hidden_layers,obs_mode,obs_kwargs,chunk_size).to(device)
+        eval_policy = FlowMatchingDeploymentWrapper(policy,chunk_size,action_horizon,num_steps)
+    else:
+        policy = BCPolicy(action_dim,hidden_layer_dim,num_hidden_layers,obs_mode,obs_kwargs).to(device)
+        eval_policy = policy
     
     if obs_mode == "rgb" and use_pretrained and custom_backbone_lr:
         optimizer = torch.optim.Adam([{'params': policy.vision_encoder[0].parameters(), 'lr': custom_backbone_lr},
@@ -167,11 +182,12 @@ if __name__ == "__main__":
         for i, batch in tqdm(enumerate(dataloader),total=math.ceil(len(dset)/batch_size)):
             batch = {k : v.to(device) for k,v in batch.items()}
             optimizer.zero_grad()
-            targets = batch["action"]
-            output = policy(batch)
-            assert(output.shape == targets.shape), f"output shape {output.shape} | targets shape {targets.shape}"
+            # targets = batch["action"]
+            # output = policy(batch)
+            # assert(output.shape == targets.shape), f"output shape {output.shape} | targets shape {targets.shape}"
 
-            loss = torch.nn.functional.mse_loss(output,targets)
+            # loss = torch.nn.functional.mse_loss(output,targets)
+            loss = policy.compute_loss(batch)
             loss.backward()
             optimizer.step()
             epoch_loss += loss.item()
@@ -185,9 +201,9 @@ if __name__ == "__main__":
                 'optimizer_state_dict': optimizer.state_dict(),
             }, checkpoint_dir/f"chkpt.pt")
             print(f"Evaluating at epoch {epoch}")
-            evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device)
-            policy = policy.to(device)
-            policy.train()
+            evaluate(eval_policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device)
+            eval_policy = eval_policy.to(device)
+            eval_policy.train()
 
             
 
