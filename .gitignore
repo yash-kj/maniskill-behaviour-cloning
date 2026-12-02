@@ -10,7 +10,7 @@ wandb/
 data/dataset_old.py
 
 #Extra Scripts
-models.py 
+models_old.py 
 test_cpu_parallel_eval.py 
 
 #Notebooks
