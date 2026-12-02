@@ -164,7 +164,9 @@ class MSkillBCChunkedDataset(Dataset):
 def prepare_dataset(env_id : str, 
                 demo_style : DemoStyle = 'motionplanning', 
                 obs_mode : ObsMode = 'state_dict',
-                control_mode : ControlMode = "ee_delta_pos"):
+                control_mode : ControlMode = "ee_delta_pos",
+                policy_type :PolicyType = "vanilla-bc",
+                chunk_size : int = 1):
 
     json_path,dataset_path = prepare_full_demo_data(env_id , 
                             demo_style, 
@@ -172,5 +174,8 @@ def prepare_dataset(env_id : str,
                             control_mode)
     
     print("Preparing dataset...")
-    dataset = MSkillBCDataset(json_path, dataset_path, image_obs_present = obs_mode=='rgb')
+    if policy_type=="vanilla-bc":
+        dataset = MSkillBCDataset(json_path, dataset_path, image_obs_present = obs_mode=='rgb')
+    elif policy_type=="flow-matching":
+        dataset = MSkillBCChunkedDataset(json_path,dataset_path,chunk_size=chunk_size,image_obs_present= obs_mode=='rgb')
     return dataset

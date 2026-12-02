@@ -2,7 +2,8 @@ import torch
 
 class FlowMatchingDeploymentWrapper(torch.nn.Module):
     def __init__(self,model,chunk_size,action_horizon,num_steps):
-        assert(chunk_size>=action_horizon),f"Got chunk size{chunk_size} < action horizon {action_horizon}"
+        super().__init__()
+        assert(chunk_size>=action_horizon),f"Got chunk size {chunk_size} < action horizon {action_horizon}"
         self.model = model 
         self.chunk_size = chunk_size
         self.action_horizon = action_horizon
@@ -12,7 +13,7 @@ class FlowMatchingDeploymentWrapper(torch.nn.Module):
         self.remaining_actions = action_horizon 
 
     @torch.no_grad()
-    def sample_action(self,observation : torch.Tensor):
+    def sample_action(self,observation : dict):
         if self.action_buffer is None or self.remaining_actions==0:
             sampled_actions = self.model.sample_actions(observation,num_steps=self.num_steps) #(B,Chunk_size,Act_dim)
             sampled_actions = sampled_actions[:,:self.action_horizon,:]

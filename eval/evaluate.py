@@ -8,7 +8,7 @@ import os
 import wandb
 from eval.eval_utils import *
 
-def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device):
+def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device,use_wandb,save_vids):
     policy.eval()
     policy = policy.to("cpu")
     env_id = env_id
@@ -45,13 +45,13 @@ def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,
                 if obs_mode=="rgb":
                     img_obs = obs["image_observation"]
                     img_obs = (torch.tensor(img_obs).float()/255.).unsqueeze(0).permute(0,3,1,2)
-                    action = policy(
+                    action = policy.sample_action(
                                 {"image_observation" : img_obs,
                                 "state_observation" : state_data}
                             ).squeeze(0).cpu().numpy()
 
                 else:
-                    action = policy(
+                    action = policy.sample_action(
                         {"state_observation" : state_data}
                     ).squeeze(0).cpu().numpy()
 
@@ -82,20 +82,27 @@ def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,
 
         #imageio.mimsave(f"videos/buck_episode{episode}.mp4",rgb_frames,fps=15)
 
-    for k in eval_metrics.keys():
-        #print(k,eval_metrics[k])
-        wandb.log({f"eval/{k}_mean": np.mean(eval_metrics[k])},step=epoch)
+    if(use_wandb):
+        for k in eval_metrics.keys():
+            #print(k,eval_metrics[k])
+            wandb.log({f"eval/{k}_mean": np.mean(eval_metrics[k])},step=epoch)
+
+        for k,v in metrics.items():
+            wandb.log({f"eval/{k}":v},step=epoch)
 
     print("Printing Failure Buckets:")
-    wandb.log(metrics,step=epoch)
+    #wandb.log(metrics,step=epoch)
     for k,v in metrics.items():
         print(k,":",v)
-        wandb.log({f"eval/{k}":v},step=epoch)
 
-    print("Saving Videos...")
-    for label in videos:
-        video_dir = logdir/f"videos/{exp_name}/{label}/"
-        os.makedirs(video_dir, exist_ok=True)
-        for i, video in enumerate(videos[label]):
-            imageio.mimsave(video_dir/f"{label}_epoch{epoch}_num{i}.mp4",video,fps=15)
+    if(save_vids):
+        print("Saving Videos...")
+        for label in videos:
+            video_dir = logdir/f"videos/{exp_name}/{label}/"
+            os.makedirs(video_dir, exist_ok=True)
+            for i, video in enumerate(videos[label]):
+                imageio.mimsave(video_dir/f"{label}_epoch{epoch}_num{i}.mp4",video,fps=15)
+
+    return metrics
+
 

@@ -16,6 +16,7 @@ control_modes = ["joint_pos","joint_vel", "joint_delta_pos","ee_delta_pos","ee_d
 DemoStyle = Literal["motionplanning","teleop"]
 ObsMode = Literal["state_dict","rgb"]
 ControlMode = Literal["joint_pos","joint_vel", "joint_delta_pos","ee_delta_pos","ee_delta_pose"]
+PolicyType = Literal["vanilaa-bc","flow-matching"]
 
 def get_nested_array_from_dict(data, returns, exclusions = None, dict_dtype = dict):
     if type(data)==dict_dtype:

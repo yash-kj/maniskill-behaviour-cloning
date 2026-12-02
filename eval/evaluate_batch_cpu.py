@@ -15,7 +15,7 @@ def cpu_make_env(env_id, env_kwargs = dict()):
         return env
     return thunk
 
-def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device):
+def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device,use_wandb,save_vids):
     num_eps = 100
     seeds = [0,25,50,75]
     final_metrics = None
@@ -30,7 +30,8 @@ def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,
     print("Final Metrics:")
     for k,v in final_metrics.items():
         print(k,":",v)
-        wandb.log({f"eval/{k}":v},step=epoch)
+        if(use_wandb): wandb.log({f"eval/{k}":v},step=epoch)
+    return final_metrics
     
     
 def evaluate_base(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device,seed=0):
@@ -65,13 +66,13 @@ def evaluate_base(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_
             if obs_mode=="rgb":
                 img_obs = obs["image_observation"]
                 img_obs = (torch.tensor(img_obs).float()/255.).permute(0,3,1,2).to(device)
-                action = policy(
+                action = policy.sample_action(
                             {"image_observation" : img_obs,
                             "state_observation" : state_data}
                         ).cpu().numpy()
 
             else:
-                action = policy(
+                action = policy.sample_action(
                     {"state_observation" : state_data}
                 ).cpu().numpy()
 
@@ -87,8 +88,8 @@ def evaluate_base(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_
             episode_success[ep_id] = episode_success[ep_id] or info["success"][ep_id]
 
         if truncated.any():
-            print(type(info))
-            print(info.keys())
+            # print(type(info))
+            # print(info.keys())
             for k, v in info["episode"].items():
                 eval_metrics[k].append(v)
             break
@@ -108,7 +109,7 @@ def evaluate_base(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_
     #     print(f"{k}_mean: {torch.mean(torch.stack(eval_metrics[k])).item()}")
     #     wandb.log({f"eval/{k}_mean": torch.mean(torch.stack(eval_metrics[k])).item()},step=epoch)
 
-    print("Printing Failure Buckets:")
+    #print("Printing Failure Buckets:")
     #wandb.log(metrics,step=epoch)
     # for k,v in metrics.items():
     #     print(k,":",v)

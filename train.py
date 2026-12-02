@@ -1,5 +1,5 @@
 from data.dataset import prepare_dataset
-from utils import get_state_obs_dim,get_image_obs_dim,get_flattened_env_state_obs,get_concatenated_env_image_obs, ObservationTransformer
+from utils import get_state_obs_dim,get_image_obs_dim,get_flattened_env_state_obs,get_concatenated_env_image_obs, ObservationTransformer, PolicyType
 import numpy as np
 from models import BCPolicy,FlowMatchingPolicy
 
@@ -18,12 +18,14 @@ import os
 from typing import Literal
 
 seed = 1
-env_id = "PickCube-v1"
+env_id = "PegInsertionSide-v1"
 demo_style = "motionplanning"
-obs_mode = "rgb"
-control_mode = "ee_delta_pos"
+obs_mode = "state_dict"
+control_mode = "ee_delta_pose"
 
-training_alg : Literal["vanilaa-bc","flow-matching"] = "vanilla-bc"
+use_wandb = False
+
+policy_type : PolicyType = "flow-matching"
 
 #Flow Matching Params
 chunk_size = 10
@@ -35,10 +37,13 @@ learning_rate = 0.001 #1e-4 #0.001
 batch_size = 256
 epochs = 500
 
+#Eval Parameters
 eval_every = 30
+save_best = True
 gpu_eval = False
-batched_eval = True
-eval_episode_max_steps = 100
+batched_eval = False
+eval_episode_max_steps = 200
+save_vids = False
 
 #MLP Parameters
 hidden_layer_dim = 1024
@@ -66,7 +71,7 @@ if __name__ == "__main__":
             "demo_style": demo_style,
             "obs_mode": obs_mode,
             "control_mode": control_mode,
-            "training_alg": training_alg,
+            "policy_type": policy_type,
             "learning_rate": learning_rate,
             "batch_size": batch_size,
             "hidden_layer_dim": hidden_layer_dim,
@@ -80,25 +85,26 @@ if __name__ == "__main__":
             "num_conv_blocks": num_conv_blocks}
     
     set_seed(seed)
-    exp_name = f"{env_id}_obs_mode_{obs_mode}_control_mode_{control_mode}"
+    exp_name = f"{env_id}_policy_{policy_type}_ob_{obs_mode}_cm_{control_mode}"
     if use_resnet: 
-        exp_name += f"_use_resnet{use_resnet}_pretrained{use_pretrained}"
-        if(custom_backbone_lr is not None): exp_name+= f"_custom_backbone_lr_{custom_backbone_lr}"
-        if(freeze_backbone_weights) : exp_name+= f"_freeze_backbone_weights_{freeze_backbone_weights}"
-        if(use_spatial_softmax): exp_name+= f"_use_spatial_softmax_{use_spatial_softmax}"
+        exp_name += f"_use_res{use_resnet}_pt{use_pretrained}"
+        if(custom_backbone_lr is not None): exp_name+= f"_cb_lr_{custom_backbone_lr}"
+        if(freeze_backbone_weights) : exp_name+= f"_fbw_{freeze_backbone_weights}"
+        if(use_spatial_softmax): exp_name+= f"_use_ss_{use_spatial_softmax}"
 
     logdir = Path(f"runs/{exp_name}")
     checkpoint_dir = logdir/"checkpoints"
     os.makedirs(logdir, exist_ok=True)
     os.makedirs(checkpoint_dir, exist_ok=True)
 
-    wandb.init(
-            project= "ManiSkill_BC",
-            config = config, 
-            name=exp_name
-        )
+    if(use_wandb):
+        wandb.init(
+                project= "ManiSkill_BC",
+                config = config, 
+                name=exp_name
+            )
 
-    dset = prepare_dataset(env_id,demo_style,obs_mode,control_mode)
+    dset = prepare_dataset(env_id,demo_style,obs_mode,control_mode,policy_type=policy_type,chunk_size=chunk_size)
     if torch.backends.mps.is_available(): device = torch.device("mps")
     elif torch.cuda.is_available(): device = torch.device("cuda")
     else: device = torch.device("cpu")
@@ -146,8 +152,7 @@ if __name__ == "__main__":
     action_dim = env.action_space.shape[0] #Syntax might be different for non-continuous control tasks but we're not concerned with that here
     obs_transformer = ObservationTransformer(env, gpu_eval=gpu_eval,batched_eval=batched_eval)
     
-
-    if training_alg=="flow-matching":
+    if policy_type=="flow-matching":
         from deployment_wrappers import FlowMatchingDeploymentWrapper
         policy = FlowMatchingPolicy(action_dim,hidden_layer_dim,num_hidden_layers,obs_mode,obs_kwargs,chunk_size).to(device)
         eval_policy = FlowMatchingDeploymentWrapper(policy,chunk_size,action_horizon,num_steps)
@@ -169,6 +174,7 @@ if __name__ == "__main__":
         )
 
     losses = []
+    curr_best_metric = -1
     env.close()
     # import time
     # t0 = time.time()
@@ -193,30 +199,38 @@ if __name__ == "__main__":
             epoch_loss += loss.item()
             steps+=1
 
-        if((epoch+1)%eval_every==0 or epoch==0):
-            print("Saving Checkpoint...")
-            torch.save({
-                'epoch': epoch,
-                'model_state_dict': policy.state_dict(),
-                'optimizer_state_dict': optimizer.state_dict(),
-            }, checkpoint_dir/f"chkpt.pt")
+        if((epoch+1)%eval_every==0 or epoch==0 or epoch==epochs-1):
             print(f"Evaluating at epoch {epoch}")
-            evaluate(eval_policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device)
+            metrics = evaluate(eval_policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device,use_wandb,save_vids)
             eval_policy = eval_policy.to(device)
             eval_policy.train()
+            if(save_best):
+                if(metrics["success"]>=curr_best_metric):
+                    print("Saving Checkpoint (saving best)...")
+                    torch.save({
+                        'epoch': epoch,
+                        'model_state_dict': policy.state_dict(),
+                        'optimizer_state_dict': optimizer.state_dict(),
+                    }, checkpoint_dir/f"chkpt.pt")
+                else: print("Immediate success metric worse than current best. Not Saving.")
+            else:
+                print("Saving Checkpoint...")
+                torch.save({
+                    'epoch': epoch,
+                    'model_state_dict': policy.state_dict(),
+                    'optimizer_state_dict': optimizer.state_dict(),
+                }, checkpoint_dir/f"chkpt.pt")
 
-            
-
-        #print(epoch_loss/steps)
+        print(epoch_loss/steps)
         losses.append(epoch_loss/steps)
-        wandb.log({"train/train_loss" : epoch_loss/steps}, step = epoch)
+        if(use_wandb):wandb.log({"train/train_loss" : epoch_loss/steps}, step = epoch)
 
-    print("Saving Checkpoint...")
-    torch.save({
-        'epoch': epoch,
-        'model_state_dict': policy.state_dict(),
-        'optimizer_state_dict': optimizer.state_dict(),
-    }, checkpoint_dir/f"chkpt.pt")
+    # print("Saving Checkpoint...")
+    # torch.save({
+    #     'epoch': epoch,
+    #     'model_state_dict': policy.state_dict(),
+    #     'optimizer_state_dict': optimizer.state_dict(),
+    # }, checkpoint_dir/f"chkpt.pt")
 
 
             

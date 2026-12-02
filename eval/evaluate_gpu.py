@@ -10,7 +10,7 @@ from mani_skill.utils import common
 from eval.eval_utils import *
 
 
-def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device):
+def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device,use_wandb,save_vids):
     policy.eval()
     env_id = env_id
     env_kwargs = dict(obs_mode="state_dict+rgb", 
@@ -45,13 +45,13 @@ def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,
             if obs_mode=="rgb":
                 img_obs = obs["image_observation"]
                 img_obs = (img_obs.float()/255.).permute(0,3,1,2)
-                action = policy(
+                action = policy.sample_action(
                             {"image_observation" : img_obs,
                             "state_observation" : state_data}
                         )
 
             else:
-                action = policy(
+                action = policy.sample_action(
                     {"state_observation" : state_data}
                 )
 
@@ -84,11 +84,11 @@ def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,
 
     for k in eval_metrics.keys():
         print(f"{k}_mean: {torch.mean(torch.stack(eval_metrics[k])).item()}")
-        wandb.log({f"eval/{k}_mean": torch.mean(torch.stack(eval_metrics[k])).item()},step=epoch)
+        if(use_wandb):wandb.log({f"eval/{k}_mean": torch.mean(torch.stack(eval_metrics[k])).item()},step=epoch)
 
     print("Printing Failure Buckets:")
-    wandb.log(metrics,step=epoch)
+    #wandb.log(metrics,step=epoch)
     for k,v in metrics.items():
         print(k,":",v)
-        wandb.log({f"eval/{k}":v},step=epoch)
+        if(use_wandb):wandb.log({f"eval/{k}":v},step=epoch)
 
