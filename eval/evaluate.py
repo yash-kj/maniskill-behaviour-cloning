@@ -7,6 +7,7 @@ import torch
 import os
 import wandb
 from eval.eval_utils import *
+from tqdm import tqdm
 
 def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,logdir,eval_episode_max_steps,device,use_wandb,save_vids):
     policy.eval()
@@ -29,7 +30,7 @@ def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,
 
     videos = {}
 
-    for ep_num, episode in enumerate(range(num_episodes)):
+    for ep_num, episode in enumerate(tqdm(range(num_episodes), desc="Episodes")):
         obs, _ = env.reset(seed = ep_num)
         rgb_frames = []
         obs_list = [obs]
@@ -81,7 +82,7 @@ def evaluate(policy,env_id,obs_mode,control_mode,obs_transformer,epoch,exp_name,
         #print(info)
 
         #imageio.mimsave(f"videos/buck_episode{episode}.mp4",rgb_frames,fps=15)
-
+    env.close()
     if(use_wandb):
         for k in eval_metrics.keys():
             #print(k,eval_metrics[k])

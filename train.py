@@ -18,12 +18,12 @@ import os
 from typing import Literal
 
 seed = 1
-env_id = "PegInsertionSide-v1"
+env_id = "PickCube-v1"
 demo_style = "motionplanning"
 obs_mode = "state_dict"
-control_mode = "ee_delta_pose"
+control_mode = "ee_delta_pos"
 
-use_wandb = False
+use_wandb = True
 
 policy_type : PolicyType = "flow-matching"
 
@@ -33,7 +33,7 @@ action_horizon = 10
 num_steps = 10
 
 #Training Parameters
-learning_rate = 0.001 #1e-4 #0.001
+learning_rate = 0.001 #1e-4
 batch_size = 256
 epochs = 500
 
@@ -42,7 +42,7 @@ eval_every = 30
 save_best = True
 gpu_eval = False
 batched_eval = False
-eval_episode_max_steps = 200
+eval_episode_max_steps = 100
 save_vids = False
 
 #MLP Parameters
@@ -72,6 +72,9 @@ if __name__ == "__main__":
             "obs_mode": obs_mode,
             "control_mode": control_mode,
             "policy_type": policy_type,
+            "chunk_size" : chunk_size,
+            "action_horizon" : action_horizon,
+            "num_steps" : num_steps,
             "learning_rate": learning_rate,
             "batch_size": batch_size,
             "hidden_layer_dim": hidden_layer_dim,
@@ -188,11 +191,7 @@ if __name__ == "__main__":
         for i, batch in tqdm(enumerate(dataloader),total=math.ceil(len(dset)/batch_size)):
             batch = {k : v.to(device) for k,v in batch.items()}
             optimizer.zero_grad()
-            # targets = batch["action"]
-            # output = policy(batch)
-            # assert(output.shape == targets.shape), f"output shape {output.shape} | targets shape {targets.shape}"
-
-            # loss = torch.nn.functional.mse_loss(output,targets)
+        
             loss = policy.compute_loss(batch)
             loss.backward()
             optimizer.step()
@@ -213,6 +212,7 @@ if __name__ == "__main__":
                         'optimizer_state_dict': optimizer.state_dict(),
                     }, checkpoint_dir/f"chkpt.pt")
                 else: print("Immediate success metric worse than current best. Not Saving.")
+                curr_best_metric = max(curr_best_metric,metrics["success"])
             else:
                 print("Saving Checkpoint...")
                 torch.save({
@@ -224,13 +224,6 @@ if __name__ == "__main__":
         print(epoch_loss/steps)
         losses.append(epoch_loss/steps)
         if(use_wandb):wandb.log({"train/train_loss" : epoch_loss/steps}, step = epoch)
-
-    # print("Saving Checkpoint...")
-    # torch.save({
-    #     'epoch': epoch,
-    #     'model_state_dict': policy.state_dict(),
-    #     'optimizer_state_dict': optimizer.state_dict(),
-    # }, checkpoint_dir/f"chkpt.pt")
 
 
             

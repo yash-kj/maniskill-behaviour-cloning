@@ -255,7 +255,7 @@ def replay_demo(env_id : str,
 def prepare_full_demo_data(env_id : str, 
                 demo_style : DemoStyle = 'motionplanning', 
                 obs_mode : ObsMode = 'state_dict',
-                control_mode : ControlMode = "ee_delta_pos",
+                control_mode : ControlMode = 'ee_delta_pos',
                 replay_threshold : float = 0.7):
     
     demo_path = Path(f"~/.maniskill/demos/{env_id}").expanduser()
